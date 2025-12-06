@@ -517,39 +517,6 @@ function App() {
 
   return (
     <div className="container">
-      {/* Webcam Monitor */}
-      <div style={{
-        position: 'fixed',
-        top: '20px',
-        right: '20px',
-        width: '160px',
-        height: '120px',
-        borderRadius: '0.5rem',
-        overflow: 'hidden',
-        border: '2px solid var(--border)',
-        boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
-        zIndex: 50,
-        backgroundColor: 'black',
-        position: 'relative' // For absolute positioning of canvas
-      }}>
-        <Webcam
-          ref={webcamRef}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', top: 0, left: 0 }}
-          width={320}
-          height={240}
-          mirrored
-          onUserMedia={() => setCameraAllowed(true)}
-          onUserMediaError={(err) => {
-            console.error("Webcam error:", err)
-            setCameraAllowed(false)
-          }}
-        />
-        <canvas
-          ref={canvasRef}
-          style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}
-        />
-      </div>
-
       <h1>AI Screening Interview</h1>
 
       {/* Distraction Alert */}
@@ -571,7 +538,53 @@ function App() {
         </div>
       )}
 
-      <div className="card">
+      {/* Webcam Monitor - Fixed Top Right */}
+      <div style={{
+        position: 'fixed',
+        top: '20px',
+        right: '20px',
+        width: '240px',
+        height: '180px',
+        borderRadius: '0.5rem',
+        overflow: 'hidden',
+        border: '2px solid var(--border)',
+        backgroundColor: 'black',
+        zIndex: 100,
+        boxShadow: '0 4px 6px rgba(0,0,0,0.1)'
+      }}>
+        <Webcam
+          ref={webcamRef}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', top: 0, left: 0 }}
+          width={320}
+          height={240}
+          mirrored
+          onUserMedia={() => setCameraAllowed(true)}
+          onUserMediaError={(err) => {
+            console.error("Webcam error:", err)
+            setCameraAllowed(false)
+          }}
+        />
+        <canvas
+          ref={canvasRef}
+          style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}
+        />
+        <div style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          backgroundColor: 'rgba(0,0,0,0.6)',
+          color: 'white',
+          padding: '2px 6px',
+          fontSize: '0.7rem',
+          zIndex: 60,
+          borderBottomRightRadius: '4px',
+          pointerEvents: 'none'
+        }}>
+          Eye Monitor
+        </div>
+      </div>
+
+      <div className="card" style={{ position: 'relative' }}>
         <div className="progress-bar">
           <div className="progress-fill" style={{ width: `${progress}%` }}></div>
         </div>
@@ -593,7 +606,8 @@ function App() {
         <div style={{
           display: 'flex',
           justifyContent: 'center',
-          marginBottom: '1.5rem'
+          marginBottom: '1.5rem',
+          marginTop: '1rem'
         }}>
           <div style={{
             width: '100px',
