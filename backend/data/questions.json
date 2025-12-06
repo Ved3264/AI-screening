@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "text": "Tell me about your background and experience in software development.",
+    "category": "Experience"
+  },
+  {
+    "id": 2,
+    "text": "What is your experience with React and modern frontend frameworks?",
+    "category": "Technical Skills"
+  },
+  {
+    "id": 3,
+    "text": "How do you handle tight deadlines and pressure?",
+    "category": "Soft Skills"
+  }
+]
