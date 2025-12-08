@@ -82,13 +82,24 @@ function App() {
 
       recognitionInstance.onresult = (event) => {
         let finalTranscript = ''
+        let interimTranscript = ''
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) {
             finalTranscript += event.results[i][0].transcript
+          } else {
+            interimTranscript += event.results[i][0].transcript
           }
         }
+        if (interimTranscript) {
+          console.log('Hearing (interim):', interimTranscript)
+        }
         if (finalTranscript) {
-          setCurrentAnswer(prev => prev + ' ' + finalTranscript)
+          console.log('Captured answer:', finalTranscript)
+          setCurrentAnswer(prev => {
+            const newAnswer = prev + ' ' + finalTranscript
+            console.log('Total answer so far:', newAnswer)
+            return newAnswer
+          })
         }
       }
 
@@ -121,8 +132,9 @@ function App() {
         recognition.start()
         setIsRecording(true)
         setPermissionDenied(false)
+        console.log('🎤 Microphone started - speak now!')
       } catch (error) {
-        // ignore
+        console.error('Failed to start microphone:', error)
       }
     }
   }
@@ -131,6 +143,7 @@ function App() {
     if (recognition) {
       recognition.stop()
       setIsRecording(false)
+      console.log('🎤 Microphone stopped')
     }
   }
 
@@ -203,19 +216,54 @@ function App() {
                 drawEyeBox(leftEyeIndices)
                 drawEyeBox(rightEyeIndices)
 
+                // Improved eye tracking with better thresholds
                 const blendshapes = results.faceBlendshapes[0].categories
-                const threshold = 0.5
+
+                // Lower threshold for more sensitive detection
+                const threshold = 0.3  // More sensitive (was 0.5)
+
+                // Check all eye movement directions
                 const lookLeft = blendshapes.find(b => b.categoryName === 'eyeLookOutRight')?.score || 0
                 const lookRight = blendshapes.find(b => b.categoryName === 'eyeLookOutLeft')?.score || 0
                 const lookUp = blendshapes.find(b => b.categoryName === 'eyeLookUpLeft')?.score || 0
+                const lookUpRight = blendshapes.find(b => b.categoryName === 'eyeLookUpRight')?.score || 0
                 const lookDown = blendshapes.find(b => b.categoryName === 'eyeLookDownLeft')?.score || 0
+                const lookDownRight = blendshapes.find(b => b.categoryName === 'eyeLookDownRight')?.score || 0
 
-                if (lookLeft > threshold || lookRight > threshold || lookUp > threshold || lookDown > threshold) {
+                // Check if eyes are looking away in any direction
+                const isLookingAway =
+                  lookLeft > threshold ||
+                  lookRight > threshold ||
+                  lookUp > threshold ||
+                  lookUpRight > threshold ||
+                  lookDown > threshold ||
+                  lookDownRight > threshold
+
+                if (isLookingAway) {
                   handleDistraction(true)
+                  // Red border and red eye boxes when distracted
                   ctx.strokeStyle = 'red'
-                  ctx.strokeRect(0, 0, canvas.width, canvas.height) // Red border on whole screen if distracted
+                  ctx.lineWidth = 3
+                  ctx.strokeRect(0, 0, canvas.width, canvas.height)
+
+                  // Show which direction they're looking
+                  const direction =
+                    lookLeft > threshold ? 'LEFT' :
+                      lookRight > threshold ? 'RIGHT' :
+                        lookUp > threshold || lookUpRight > threshold ? 'UP' :
+                          'DOWN'
+
+                  ctx.fillStyle = 'red'
+                  ctx.font = 'bold 16px Arial'
+                  ctx.fillText(`Looking ${direction}!`, 10, 30)
                 } else {
                   handleDistraction(false)
+                  // Green indicator when focused
+                  ctx.strokeStyle = '#00ff00'
+                  ctx.lineWidth = 2
+                  ctx.fillStyle = '#00ff00'
+                  ctx.font = 'bold 14px Arial'
+                  ctx.fillText('✓ Focused', 10, 25)
                 }
               } else {
                 handleDistraction(true)
@@ -240,17 +288,26 @@ function App() {
         distractionStartTime.current = Date.now()
       } else {
         const duration = Date.now() - distractionStartTime.current
-        if (duration > 2000) { // 2 seconds tolerance
+        // Reduced tolerance: 1 second instead of 2 (more strict)
+        if (duration > 1000) {
           setIsDistracted(true)
           // Accumulate distraction time
           setTotalDistractionTime(prev => prev + timeDiff)
-          // Penalize score only once per distraction event (debounced effectively by state)
-          if (Math.random() > 0.9) { // Random sampling to avoid rapid decrement
-            setDistractionScore(prev => Math.max(0, prev - 1))
+          // More aggressive score penalty
+          if (Math.random() > 0.85) { // Increased from 0.9 for more frequent penalties
+            setDistractionScore(prev => {
+              const newScore = Math.max(0, prev - 1)
+              console.log(`⚠️ Distraction detected! Score: ${newScore}/10`)
+              return newScore
+            })
           }
         }
       }
     } else {
+      // Reset distraction timer when looking back at screen
+      if (distractionStartTime.current) {
+        console.log('✅ Back to focus')
+      }
       distractionStartTime.current = null
       setIsDistracted(false)
     }
@@ -270,13 +327,13 @@ function App() {
       // Pulsy introduces herself and explains all rules in chunks
       const introParts = [
         "Hi! I am Pulsy, an AI assistant for interview screening.",
-        "Before we begin, let me explain the rules.",
-        "First, I will be monitoring your eye movements throughout this interview to ensure you remain focused on the screen.",
-        "Second, please speak clearly when answering each question. Your responses will be recorded and evaluated.",
-        "Third, you will have 60 seconds to answer each question. A timer will be displayed on screen.",
-        "Fourth, please look directly at the screen at all times. Looking away will negatively impact your focus score.",
-        "And finally, your performance will be evaluated on background, technical knowledge, communication, and professionalism.",
-        "Now, let's begin with a 3-second countdown."
+        // "Before we begin, let me explain the rules.",
+        // "First, I will be monitoring your eye movements throughout this interview to ensure you remain focused on the screen.",
+        // "Second, please speak clearly when answering each question. Your responses will be recorded and evaluated.",
+        // "Third, you will have 60 seconds to answer each question. A timer will be displayed on screen.",
+        // "Fourth, please look directly at the screen at all times. Looking away will negatively impact your focus score.",
+        // "And finally, your performance will be evaluated on background, technical knowledge, communication, and professionalism.",
+        // "Now, let's begin with a 3-second countdown."
       ]
       speakMultiple(introParts)
       setHasIntroduced(true)
@@ -511,7 +568,19 @@ function App() {
     setIsSpeaking(false)
     stopListening()
 
-    const newAnswers = [...answers, { question_id: questions[currentIndex].id, answer_text: currentAnswer }]
+    // Use '--' if no answer was provided
+    const answerText = currentAnswer.trim() || '--'
+
+    if (answerText === '--') {
+      console.log('⚠️ No answer provided for question:', questions[currentIndex].text)
+    } else {
+      console.log('✅ Answer recorded:', answerText)
+    }
+
+    const newAnswers = [...answers, {
+      question_id: questions[currentIndex].id,
+      answer_text: answerText
+    }]
     setAnswers(newAnswers)
 
     if (currentIndex < questions.length - 1) {
@@ -689,21 +758,21 @@ function App() {
 
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary)' }}>
-                {result.confidence_score || 7}/10
+                {result.confidence_score}/10
               </div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Confidence</div>
             </div>
 
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary)' }}>
-                {result.communication_score || 7}/10
+                {result.communication_score}/10
               </div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Communication</div>
             </div>
 
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary)' }}>
-                {result.professionalism_rating || 8}/10
+                {result.professionalism_rating}/10
               </div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Professionalism</div>
             </div>

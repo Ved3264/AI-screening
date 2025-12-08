@@ -62,11 +62,19 @@ def get_questions():
 async def review_answers(submission: Submission) -> ReviewResult:
     questions = get_questions()
     qa_pairs = []
+    unanswered_count = 0
+    fumbled_questions = []
     
     for ans in submission.answers:
         question = next((q for q in questions if q["id"] == ans.question_id), None)
         if question:
-            qa_pairs.append(f"Q: {question['text']}\nA: {ans.answer_text}")
+            # Check if answer is '--' (no answer/fumble)
+            if ans.answer_text.strip() == '--':
+                qa_pairs.append(f"Q: {question['text']}\nA: -- (No answer provided / Fumbled)")
+                unanswered_count += 1
+                fumbled_questions.append(question['text'])
+            else:
+                qa_pairs.append(f"Q: {question['text']}\nA: {ans.answer_text}")
     
     qa_text = "\n\n".join(qa_pairs)
     
@@ -80,6 +88,13 @@ async def review_answers(submission: Submission) -> ReviewResult:
     if submission.distraction_score is not None:
         distraction_context = f"\n\nUser Focus Score (based on eye tracking): {submission.distraction_score}/10. (Lower means frequent distraction/looking away)."
         distraction_context += f"\nEye Monitoring: {eye_monitoring_percentage:.1f}% of the time. Total distraction time: {submission.total_distraction_time} seconds out of {submission.total_interview_time} seconds."
+    
+    # Add fumble/unanswered context
+    if unanswered_count > 0:
+        distraction_context += f"\n\n⚠️ IMPORTANT: The candidate did NOT answer {unanswered_count} out of {len(submission.answers)} questions (marked as '--')."
+        distraction_context += f"\nUnanswered questions: {', '.join(fumbled_questions)}"
+        distraction_context += f"\nThis indicates either: (1) Microphone issues, (2) Nervousness/fumbling, (3) Lack of knowledge, or (4) Unwillingness to answer."
+        distraction_context += f"\nPlease factor this heavily into the evaluation, especially for Communication and Professionalism scores."
 
     try:
         result = chain.invoke({
@@ -96,13 +111,28 @@ async def review_answers(submission: Submission) -> ReviewResult:
         result["eye_monitoring_percentage"] = round(eye_monitoring_percentage, 1)
         result["total_distraction_time"] = submission.total_distraction_time
         
-        # Ensure confidence and communication scores are present
-        if "confidence_score" not in result:
-            result["confidence_score"] = 7
-        if "communication_score" not in result:
-            result["communication_score"] = 7
-        if "professionalism_rating" not in result:
-            result["professionalism_rating"] = max(0, 10 - (10 - submission.distraction_score))
+        # Check if all answers are '--'
+        all_unanswered = (unanswered_count == len(submission.answers))
+        
+        # If all answers are unanswered, FORCE all scores to 0 (override AI)
+        if all_unanswered:
+            result["total_score"] = 0
+            result["confidence_score"] = 0
+            result["communication_score"] = 0
+            result["professionalism_rating"] = 0
+            
+            # Force all category scores to 0
+            if "categories" in result:
+                for category in result["categories"]:
+                    category["score"] = 0
+        else:
+            # Only set defaults if AI didn't provide scores AND some answers were given
+            if "confidence_score" not in result:
+                result["confidence_score"] = 5
+            if "communication_score" not in result:
+                result["communication_score"] = 5
+            if "professionalism_rating" not in result:
+                result["professionalism_rating"] = max(0, 10 - (10 - submission.distraction_score))
         
         return ReviewResult(**result)
     except Exception as e:
