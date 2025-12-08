@@ -33,16 +33,19 @@ prompt_template = PromptTemplate(
     {qa_pairs}
     
     The categories to evaluate are:
-    - Technical Skills
+    - Background & Experience
+    - Technical Knowledge
     - Communication
-    - Problem Solving
-    - Experience
     - Professionalism (Consider the User Focus Score if provided)
 
     IMPORTANT: 
     - Scores must be strictly between 0 and 10.
     - If the User Focus Score is low, significantly penalize the 'Professionalism' score and mention it in the feedback.
     - Provide constructive feedback.
+    - Also provide separate scores for:
+      * confidence_score: How confident and assured the candidate appears (0-10)
+      * communication_score: Clarity, articulation, and effectiveness of communication (0-10)
+      * professionalism_rating: Overall professional demeanor and behavior (0-10)
     
     {format_instructions}
     """,
@@ -67,21 +70,18 @@ async def review_answers(submission: Submission) -> ReviewResult:
     
     qa_text = "\n\n".join(qa_pairs)
     
+    # Calculate eye monitoring percentage
+    eye_monitoring_percentage = 100.0
+    if submission.total_interview_time > 0:
+        eye_monitoring_percentage = ((submission.total_interview_time - submission.total_distraction_time) / submission.total_interview_time) * 100
+    
     # Add distraction context
     distraction_context = ""
     if submission.distraction_score is not None:
-        distraction_context = f"\nUser Focus Score (based on eye tracking): {submission.distraction_score}/10. (Lower means frequent distraction/looking away)."
+        distraction_context = f"\n\nUser Focus Score (based on eye tracking): {submission.distraction_score}/10. (Lower means frequent distraction/looking away)."
+        distraction_context += f"\nEye Monitoring: {eye_monitoring_percentage:.1f}% of the time. Total distraction time: {submission.total_distraction_time} seconds out of {submission.total_interview_time} seconds."
 
     try:
-        # Update prompt with distraction context
-        final_prompt = prompt_template.format(
-            qa_pairs=qa_pairs, 
-            format_instructions=parser.get_format_instructions()
-        )
-        # We inject the distraction context manually into the string if needed, 
-        # but better to add it to the template. 
-        # Let's re-invoke with a modified input.
-        
         result = chain.invoke({
             "qa_pairs": qa_text + distraction_context
         })
@@ -92,8 +92,21 @@ async def review_answers(submission: Submission) -> ReviewResult:
             avg_score = sum(c["score"] for c in categories) / len(categories)
             result["total_score"] = int(round(avg_score))
         
+        # Add eye monitoring metrics
+        result["eye_monitoring_percentage"] = round(eye_monitoring_percentage, 1)
+        result["total_distraction_time"] = submission.total_distraction_time
+        
+        # Ensure confidence and communication scores are present
+        if "confidence_score" not in result:
+            result["confidence_score"] = 7
+        if "communication_score" not in result:
+            result["communication_score"] = 7
+        if "professionalism_rating" not in result:
+            result["professionalism_rating"] = max(0, 10 - (10 - submission.distraction_score))
+        
         return ReviewResult(**result)
     except Exception as e:
         print(f"Error invoking Gemini: {e}")
         # Return a mock error result or re-raise
         raise e
+

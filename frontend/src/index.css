@@ -6,6 +6,8 @@
   --text: #0f172a;
   --text-secondary: #64748b;
   --border: #e2e8f0;
+  --success: #10b981;
+  --error: #ef4444;
   --font-family: system-ui, -apple-system, sans-serif;
 }
 
@@ -151,4 +153,18 @@ textarea:focus {
   background-color: #fee2e2;
   color: #ef4444;
   border-color: #ef4444;
+}
+
+@keyframes pulse {
+
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  50% {
+    transform: scale(1.1);
+    opacity: 0.8;
+  }
 }

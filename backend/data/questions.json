@@ -1,17 +1,50 @@
 [
   {
     "id": 1,
-    "text": "Tell me about your background and experience in software development.",
-    "category": "Experience"
+    "text": "Please state your full name for our records.",
+    "category": "Background Verification",
+    "isScreening": true
   },
   {
     "id": 2,
-    "text": "What is your experience with React and modern frontend frameworks?",
-    "category": "Technical Skills"
+    "text": "What is your current location or city?",
+    "category": "Background Verification",
+    "isScreening": true
   },
   {
     "id": 3,
-    "text": "How do you handle tight deadlines and pressure?",
-    "category": "Soft Skills"
+    "text": "What position are you applying for today?",
+    "category": "Background Verification",
+    "isScreening": true
+  },
+  {
+    "id": 4,
+    "text": "Tell me about your educational background and work experience.",
+    "category": "Background",
+    "isScreening": false
+  },
+  {
+    "id": 5,
+    "text": "What programming languages and technologies are you familiar with?",
+    "category": "Technical Knowledge",
+    "isScreening": false
+  },
+  {
+    "id": 6,
+    "text": "Can you explain what version control is and which systems you have used?",
+    "category": "Technical Knowledge",
+    "isScreening": false
+  },
+  {
+    "id": 7,
+    "text": "What is your understanding of databases? Have you worked with SQL or NoSQL?",
+    "category": "Technical Knowledge",
+    "isScreening": false
+  },
+  {
+    "id": 8,
+    "text": "What are your salary expectations and when can you start?",
+    "category": "Professional Details",
+    "isScreening": false
   }
 ]

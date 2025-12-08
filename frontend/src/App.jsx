@@ -20,6 +20,9 @@ function App() {
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [hasStarted, setHasStarted] = useState(false)
   const [permissionDenied, setPermissionDenied] = useState(false)
+  const [showCountdown, setShowCountdown] = useState(false)
+  const [countdown, setCountdown] = useState(3)
+  const [hasIntroduced, setHasIntroduced] = useState(false)
 
   // Eye Tracking State
   const webcamRef = useRef(null)
@@ -29,6 +32,9 @@ function App() {
   const lastVideoTime = useRef(-1)
   const requestRef = useRef(null)
   const distractionStartTime = useRef(null)
+  const [totalDistractionTime, setTotalDistractionTime] = useState(0)
+  const interviewStartTime = useRef(null)
+  const lastDistractionCheck = useRef(Date.now())
 
   useEffect(() => {
     fetchQuestions()
@@ -225,6 +231,10 @@ function App() {
   }, [faceLandmarker])
 
   const handleDistraction = (distracted) => {
+    const now = Date.now()
+    const timeDiff = (now - lastDistractionCheck.current) / 1000 // in seconds
+    lastDistractionCheck.current = now
+
     if (distracted) {
       if (!distractionStartTime.current) {
         distractionStartTime.current = Date.now()
@@ -232,8 +242,9 @@ function App() {
         const duration = Date.now() - distractionStartTime.current
         if (duration > 2000) { // 2 seconds tolerance
           setIsDistracted(true)
+          // Accumulate distraction time
+          setTotalDistractionTime(prev => prev + timeDiff)
           // Penalize score only once per distraction event (debounced effectively by state)
-          // We'll just decrement slowly if they keep looking away
           if (Math.random() > 0.9) { // Random sampling to avoid rapid decrement
             setDistractionScore(prev => Math.max(0, prev - 1))
           }
@@ -253,26 +264,79 @@ function App() {
   }, [hasStarted, predictWebcam])
 
 
+  // Introduction and Countdown Logic
+  useEffect(() => {
+    if (hasStarted && !hasIntroduced) {
+      // Pulsy introduces herself and explains all rules in chunks
+      const introParts = [
+        "Hi! I am Pulsy, an AI assistant for interview screening.",
+        "Before we begin, let me explain the rules.",
+        "First, I will be monitoring your eye movements throughout this interview to ensure you remain focused on the screen.",
+        "Second, please speak clearly when answering each question. Your responses will be recorded and evaluated.",
+        "Third, you will have 60 seconds to answer each question. A timer will be displayed on screen.",
+        "Fourth, please look directly at the screen at all times. Looking away will negatively impact your focus score.",
+        "And finally, your performance will be evaluated on background, technical knowledge, communication, and professionalism.",
+        "Now, let's begin with a 3-second countdown."
+      ]
+      speakMultiple(introParts)
+      setHasIntroduced(true)
+    }
+  }, [hasStarted, hasIntroduced])
+
+  // Countdown after introduction
+  useEffect(() => {
+    if (hasIntroduced && !isSpeaking && !showCountdown && currentIndex === 0 && !interviewStartTime.current) {
+      setShowCountdown(true)
+      setCountdown(3)
+    }
+  }, [hasIntroduced, isSpeaking, showCountdown, currentIndex])
+
+  // Countdown timer
+  useEffect(() => {
+    if (showCountdown && countdown > 0) {
+      const timer = setTimeout(() => {
+        setCountdown(prev => prev - 1)
+      }, 1000)
+      return () => clearTimeout(timer)
+    } else if (showCountdown && countdown === 0) {
+      console.log('Countdown finished! Starting first question...')
+      setShowCountdown(false)
+      interviewStartTime.current = Date.now()
+      // Start first question with a small delay to ensure speech synthesis is ready
+      setTimeout(() => {
+        if (questions.length > 0 && questions[currentIndex]) {
+          console.log('Speaking first question:', questions[currentIndex].text)
+          speakText(questions[currentIndex].text)
+        } else {
+          console.error('No questions available!')
+        }
+      }, 500) // 500ms delay to ensure smooth transition
+    }
+  }, [showCountdown, countdown, questions, currentIndex])
+
   // Question Flow Logic
   useEffect(() => {
-    if (hasStarted && questions.length > 0 && questions[currentIndex]) {
-      // Stop recording/timer when new question starts (AI speaks first)
-      stopListening()
-      setTimer(60)
-      setCurrentAnswer('')
+    if (hasStarted && questions.length > 0 && questions[currentIndex] && !showCountdown && interviewStartTime.current) {
+      // Only trigger for questions after the first one
+      if (currentIndex > 0) {
+        // Stop recording/timer when new question starts (AI speaks first)
+        stopListening()
+        setTimer(60)
+        setCurrentAnswer('')
 
-      // Speak
-      speakText(questions[currentIndex].text)
+        // Speak
+        speakText(questions[currentIndex].text)
+      }
     }
     return () => {
       window.speechSynthesis.cancel()
       setIsSpeaking(false)
     }
-  }, [currentIndex, questions, hasStarted])
+  }, [currentIndex, questions, hasStarted, showCountdown])
 
   // Timer & Recording Start Logic (After AI finishes speaking)
   useEffect(() => {
-    if (hasStarted && !isSpeaking && !submitting && !result) {
+    if (hasStarted && !isSpeaking && !submitting && !result && !showCountdown && interviewStartTime.current) {
       // AI finished speaking, start timer and recording
       startListening()
 
@@ -287,36 +351,159 @@ function App() {
       }, 1000)
       return () => clearInterval(interval)
     }
-  }, [isSpeaking, hasStarted, submitting, result])
+  }, [isSpeaking, hasStarted, submitting, result, showCountdown])
 
   const speakText = (text) => {
+    console.log('Speaking:', text)
     window.speechSynthesis.cancel()
     const utterance = new SpeechSynthesisUtterance(text)
 
     const play = () => {
       const voices = window.speechSynthesis.getVoices()
-      const preferredVoice = voices.find(v => v.name.includes('Google US English')) ||
-        voices.find(v => v.name.includes('Zira')) ||
+      console.log('Available voices:', voices.length)
+
+      // Filter for high-quality voices (prefer Google and Microsoft premium voices)
+      const highQualityVoices = voices.filter(v =>
+        v.name.includes('Google') ||
+        v.name.includes('Microsoft') ||
+        v.localService === false // Cloud-based voices are usually higher quality
+      )
+
+      // Prefer FEMALE Indian English voices with best quality
+      const preferredVoice =
+        // First try: Female Indian English Google voices (best quality)
+        highQualityVoices.find(v => v.lang === 'en-IN' && v.name.includes('Google') && v.name.includes('female')) ||
+        highQualityVoices.find(v => v.lang === 'en-IN' && v.name.includes('Google')) ||
+        // Second: Microsoft Female Indian voices
+        voices.find(v => v.name.includes('Heera')) ||  // Female
+        voices.find(v => v.name.includes('Swara')) ||  // Female
+        // Third: Any Indian English cloud voice
+        highQualityVoices.find(v => v.lang === 'en-IN') ||
+        // Fourth: Male Indian voices (fallback)
+        voices.find(v => v.name.includes('Ravi')) ||
+        // Fifth: Any Indian English
+        voices.find(v => v.lang.startsWith('en-IN')) ||
+        // Sixth: High-quality female English voices
+        highQualityVoices.find(v => v.lang.startsWith('en-') && (v.name.includes('female') || v.name.includes('Zira'))) ||
+        // Seventh: High-quality English voices
+        highQualityVoices.find(v => v.lang.startsWith('en-')) ||
+        // Fallback: Any English voice
         voices.find(v => v.lang.startsWith('en'))
 
       if (preferredVoice) {
         utterance.voice = preferredVoice
+        console.log('Using voice:', preferredVoice.name, '| Lang:', preferredVoice.lang, '| Quality:', preferredVoice.localService ? 'Local' : 'Cloud')
       }
 
-      utterance.rate = 1
-      utterance.pitch = 1
+      // Optimized settings for clarity and natural sound
+      utterance.rate = 0.85  // Slower for better clarity and understanding
+      utterance.pitch = 1.0  // Natural pitch
+      utterance.volume = 1.0 // Maximum volume
 
-      utterance.onstart = () => setIsSpeaking(true)
-      utterance.onend = () => setIsSpeaking(false)
+      utterance.onstart = () => {
+        console.log('Speech started')
+        setIsSpeaking(true)
+      }
 
-      window.speechSynthesis.speak(utterance)
+      utterance.onend = () => {
+        console.log('Speech ended')
+        setIsSpeaking(false)
+      }
+
+      utterance.onerror = (event) => {
+        console.error('Speech error:', event)
+        setIsSpeaking(false)
+      }
+
+      try {
+        window.speechSynthesis.speak(utterance)
+        console.log('Speech synthesis initiated')
+      } catch (error) {
+        console.error('Failed to speak:', error)
+        setIsSpeaking(false)
+      }
     }
 
-    if (window.speechSynthesis.getVoices().length === 0) {
+    // Ensure voices are loaded
+    const voices = window.speechSynthesis.getVoices()
+    if (voices.length === 0) {
+      console.log('Waiting for voices to load...')
       window.speechSynthesis.addEventListener('voiceschanged', play, { once: true })
     } else {
       play()
     }
+  }
+
+  // Function to speak multiple sentences in sequence
+  const speakMultiple = (sentences) => {
+    let currentIndex = 0
+    setIsSpeaking(true)
+
+    const speakNext = () => {
+      if (currentIndex < sentences.length) {
+        const text = sentences[currentIndex]
+        console.log(`Speaking part ${currentIndex + 1}/${sentences.length}:`, text)
+
+        window.speechSynthesis.cancel()
+        const utterance = new SpeechSynthesisUtterance(text)
+
+        const voices = window.speechSynthesis.getVoices()
+
+        // Filter for high-quality voices
+        const highQualityVoices = voices.filter(v =>
+          v.name.includes('Google') ||
+          v.name.includes('Microsoft') ||
+          v.localService === false
+        )
+
+        // Prefer FEMALE Indian English voices with best quality
+        const preferredVoice =
+          highQualityVoices.find(v => v.lang === 'en-IN' && v.name.includes('Google') && v.name.includes('female')) ||
+          highQualityVoices.find(v => v.lang === 'en-IN' && v.name.includes('Google')) ||
+          voices.find(v => v.name.includes('Heera')) ||  // Female
+          voices.find(v => v.name.includes('Swara')) ||  // Female
+          highQualityVoices.find(v => v.lang === 'en-IN') ||
+          voices.find(v => v.name.includes('Ravi')) ||
+          voices.find(v => v.lang.startsWith('en-IN')) ||
+          highQualityVoices.find(v => v.lang.startsWith('en-') && (v.name.includes('female') || v.name.includes('Zira'))) ||
+          highQualityVoices.find(v => v.lang.startsWith('en-')) ||
+          voices.find(v => v.lang.startsWith('en'))
+
+        if (preferredVoice) {
+          utterance.voice = preferredVoice
+        }
+
+        utterance.rate = 0.85  // Slower for better clarity
+        utterance.pitch = 1.0
+        utterance.volume = 1.0
+
+        utterance.onend = () => {
+          console.log(`Part ${currentIndex + 1} finished`)
+          currentIndex++
+          if (currentIndex < sentences.length) {
+            // Small delay between sentences
+            setTimeout(speakNext, 300)
+          } else {
+            console.log('All parts finished')
+            setIsSpeaking(false)
+          }
+        }
+
+        utterance.onerror = (event) => {
+          console.error(`Speech error on part ${currentIndex + 1}:`, event)
+          currentIndex++
+          if (currentIndex < sentences.length) {
+            setTimeout(speakNext, 300)
+          } else {
+            setIsSpeaking(false)
+          }
+        }
+
+        window.speechSynthesis.speak(utterance)
+      }
+    }
+
+    speakNext()
   }
 
   const handleNext = () => {
@@ -338,10 +525,17 @@ function App() {
     setSubmitting(true)
     stopListening()
 
+    // Calculate total interview time
+    const totalInterviewTime = interviewStartTime.current
+      ? Math.floor((Date.now() - interviewStartTime.current) / 1000)
+      : 0
+
     try {
       const response = await axios.post(`${API_URL}/submit`, {
         answers: finalAnswers,
-        distraction_score: distractionScore
+        distraction_score: distractionScore,
+        total_distraction_time: Math.floor(totalDistractionTime),
+        total_interview_time: totalInterviewTime
       })
       setResult(response.data)
     } catch (error) {
@@ -458,6 +652,12 @@ function App() {
   }
 
   if (result) {
+    const formatTime = (seconds) => {
+      const mins = Math.floor(seconds / 60)
+      const secs = seconds % 60
+      return `${mins}m ${secs}s`
+    }
+
     return (
       <div className="container">
         <h1>Interview Results</h1>
@@ -465,9 +665,48 @@ function App() {
           <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
             <h2 style={{ fontSize: '3rem', color: 'var(--primary)', margin: 0 }}>{result.total_score}/10</h2>
             <p style={{ color: 'var(--text-secondary)' }}>Overall Score</p>
-            <p style={{ fontSize: '0.9rem', color: distractionScore < 7 ? 'var(--error)' : 'var(--success)' }}>
-              Focus Score: {distractionScore}/10
-            </p>
+          </div>
+
+          {/* Key Metrics Grid */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gap: '1rem',
+            marginBottom: '2rem',
+            padding: '1rem',
+            backgroundColor: '#f8fafc',
+            borderRadius: '0.5rem'
+          }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: result.eye_monitoring_percentage >= 80 ? 'var(--success)' : 'var(--error)' }}>
+                {result.eye_monitoring_percentage?.toFixed(1) || '100.0'}%
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Eye Monitoring</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                Distracted: {formatTime(result.total_distraction_time || 0)}
+              </div>
+            </div>
+
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary)' }}>
+                {result.confidence_score || 7}/10
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Confidence</div>
+            </div>
+
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary)' }}>
+                {result.communication_score || 7}/10
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Communication</div>
+            </div>
+
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: 'var(--primary)' }}>
+                {result.professionalism_rating || 8}/10
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Professionalism</div>
+            </div>
           </div>
 
           <div style={{ marginBottom: '2rem' }}>
@@ -583,6 +822,31 @@ function App() {
           Eye Monitor
         </div>
       </div>
+
+      {/* Countdown Overlay */}
+      {showCountdown && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000
+        }}>
+          <div style={{
+            fontSize: '8rem',
+            fontWeight: 'bold',
+            color: 'white',
+            animation: 'pulse 1s ease-in-out'
+          }}>
+            {countdown}
+          </div>
+        </div>
+      )}
 
       <div className="card" style={{ position: 'relative' }}>
         <div className="progress-bar">
